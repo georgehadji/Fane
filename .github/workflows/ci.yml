@@ -12,8 +12,8 @@ jobs:
       matrix:
         node: [20, 22]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
       - run: node --check cli/vane.mjs && node --check scripts/apply.mjs && node --check scripts/engine-check.mjs && node --check scripts/bench.mjs && node --check scripts/article-trial.mjs && node --check scripts/code-trial.mjs
@@ -24,7 +24,7 @@ jobs:
   patches:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Two full passes in file order, as apply.mjs and the Compose entrypoint run them:
       # a later patch editing an earlier one's output must not break re-runs.
       - name: Apply all patches twice inside the pinned image
