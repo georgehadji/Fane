@@ -93,3 +93,13 @@ test('Greek: function words and accents are not evidence; a real paraphrase is s
   // accents and capitals do not matter: the same sentence typed in capitals without accents
   assert.deepEqual([...tokenize('ΤΟ ΜΟΝΑΣΤΗΡΙ ΤΟΥ ΆΓΙΟΥ ΌΡΟΥΣ')].sort(), [...tokenize('το μοναστηρι του αγιου ορουσ')].sort());
 });
+
+test('a number is looked up whole: "25" is not in "2025", nor "40" in "1940"', () => {
+  const src = [{ title: 'Solar power in Greece 2025', content: 'Solar supplied a growing share of electricity in Greece since 1940, the ministry reported on 31.12.2024.' }];
+  const v = verifyCitations('Solar supplied 25 percent of electricity in Greece, the ministry reported[1].', src);
+  assert.deepEqual(v.numbersMissing.map(m => m.numbers), [['25']]);
+  assert.equal(v.supported, 0);
+  assert.deepEqual(verifyCitations('Solar supplied electricity in Greece, the ministry reported in 2024 and 2025[1].', src).numbersMissing, []);
+  const list = [{ title: '', content: 'Greek solar capacity grew in 2015,2020,2024 and cost €1,200m, or 12.5% of spending.' }];
+  assert.deepEqual(verifyCitations('Greek solar capacity grew in 2020 and cost 1200 million, 12.5% of spending[1].', list).numbersMissing, []);
+});

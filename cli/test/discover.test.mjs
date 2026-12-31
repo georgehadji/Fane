@@ -123,3 +123,21 @@ test('patch-discover-medium: the route mixes the stories in before its shuffle, 
     reset();
   }
 });
+
+test('patch-discover-kleon: the feed is read again after ten minutes, a failure after one minute', async () => {
+  const { KLEON } = require('../../patches/patch-discover-kleon.js');
+  delete globalThis.faneKleon;
+  let calls = 0;
+  const failing = async () => { calls += 1; return reply('', false); };
+  assert.deepEqual(await KLEON(failing), []);
+  assert.deepEqual(await KLEON(failing), []);
+  assert.equal(calls, 1);
+  globalThis.faneKleon.at -= 60 * 1000 + 1;
+  const feed = '<item><title>Draw</title><link>https://austinkleon.com/a/</link><description><![CDATA[<img src="https://austinkleon.com/i.jpg"> Text]]></description></item>';
+  assert.equal((await KLEON(async () => { calls += 1; return reply(feed); })).length, 1);
+  assert.equal(calls, 2);
+  globalThis.faneKleon.at -= 9 * 60 * 1000;
+  assert.equal((await KLEON(failing)).length, 1); // a good feed is kept for ten
+  assert.equal(calls, 2);
+  delete globalThis.faneKleon;
+});

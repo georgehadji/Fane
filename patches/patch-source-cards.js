@@ -29,7 +29,7 @@ function CITE_ITEMS(sources, children, href) {
     if (k > 0 && parts[k + 1].length === 2 && /^(co|com|gov|ac|org|net|edu|or|ne|go)$/.test(parts[k])) k--;
     var site = file ? String(m.fileName || 'file') : parts[Math.max(k, 0)] || url;
     var body = String((s && s.content) || ''), label = '';
-    var lm = /^\[((?:Reddit|Hacker News|Lemmy(?: comment)?|Stack Overflow|Super User|Ask Ubuntu)(?: \| [^\]\n]*)?)\]\s*/.exec(body);
+    var lm = /^\[((?:Reddit|Hacker News|Lemmy(?: comment)?|Stack Overflow|Super User|Ask Ubuntu|X)(?: \| [^\]\n]*)?)\]\s*/.exec(body);
     if (lm) { label = lm[1]; body = body.slice(lm[0].length); }
     var t = body.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
       .replace(/^\s{0,3}(?:#{1,6}|[-*+]|\d+[.)]|>)\s+/gm, '').replace(/\*\*|__|`|\|/g, ' ').replace(/\s+/g, ' ').trim();
@@ -414,6 +414,10 @@ const STYLE = String.raw`/*fane:source-cards*/
 @keyframes fane-cite-in{from{opacity:0;transform:translateY(-2px)}}
 @media (prefers-reduced-motion:reduce){.fane-cite-card{animation:none}.prose a.fane-cite-chip,a.fane-cite-chip{transition:none}}`;
 
+// The card data before X posts (patch-social-sources labels them "[X | date]") had their label lifted out.
+const CITE_V1 = String(CITE_ITEMS).replace('|Ask Ubuntu|X)', '|Ask Ubuntu)');
+const chipCode = (chip, items) => `ee=((F,I)=>P=>F(P,r,c,I))(${chip},${items})`;
+
 const TARGETS = [
   { name: 'one chip per citation group', file: FILES.chatClient, from: CHIP_HTML, to: CHIP_HTML + MERGE, marker: MERGE.slice(0, MERGE.indexOf('href')) },
   {
@@ -422,10 +426,11 @@ const TARGETS = [
     from: 'citation:{component:ee}',
     to: 'citation:{component:ee,props:{sources:p}}',
   },
-  { name: 'chip with site name and source card', file: FILES.messageClient, ladder: ['fresh', 'V1', 'V2'], alts: [
-    { from: VANE_CHIP, to: `ee=((F,I)=>P=>F(P,r,c,I))(${CHIP},${CITE_ITEMS})` },
-    { from: `ee=((F,I)=>P=>F(P,r,c,I))(${CHIP_V1},${CITE_ITEMS})`, to: `ee=((F,I)=>P=>F(P,r,c,I))(${CHIP},${CITE_ITEMS})` },
-    { from: `ee=((F,I)=>P=>F(P,r,c,I))(${CHIP_V2},${CITE_ITEMS})`, to: `ee=((F,I)=>P=>F(P,r,c,I))(${CHIP},${CITE_ITEMS})` },
+  { name: 'chip with site name and source card', file: FILES.messageClient, ladder: ['fresh', 'V1', 'V2', 'V3'], alts: [
+    { from: VANE_CHIP, to: chipCode(CHIP, CITE_ITEMS) },
+    { from: chipCode(CHIP_V1, CITE_V1), to: chipCode(CHIP, CITE_ITEMS) },
+    { from: chipCode(CHIP_V2, CITE_V1), to: chipCode(CHIP, CITE_ITEMS) },
+    { from: chipCode(CHIP, CITE_V1), to: chipCode(CHIP, CITE_ITEMS) },
   ] },
   { name: 'source card styles', file: FILES.appCss, from: END, to: `${END}\n${STYLE}\n`, marker: '/*fane:source-cards*/' },
 ];

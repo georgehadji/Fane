@@ -44,13 +44,14 @@ export function targetLanguage(instruction, fallback) {
 export { hasReportShape };
 
 const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹';
-const SOURCES_AT = /\n\n## (?:Sources|Πηγές)\n\n/;
+// the last one: the article may have a section with that name
+const SOURCES_AT = /\n\n## (?:Sources|Πηγές)\n\n(?![\s\S]*\n\n## (?:Sources|Πηγές)\n\n)/;
 
 // The text of an earlier answer -> { body, sources, lang } | null. The answer is what renderArticleResult
 // wrote: the article with citations as superscript links, the sources list, then the status paragraph and the
 // invisible marker. The body comes back with plain [n] citations, as the model wrote them.
 export function parseArticleAnswer(answer) {
-  const text = String(answer || '').replace(ANSWER_MARKER, '').replace(/\s*<p role="status"[\s\S]*?<\/p>\s*$/, '').trim();
+  const text = String(answer || '').replace(/\r\n/g, '\n').replace(ANSWER_MARKER, '').replace(/\s*<p role="status"[\s\S]*?<\/p>\s*$/, '').trim(); // an editor on Windows saves CRLF
   const [head, list = ''] = text.split(SOURCES_AT);
   if (!/^\s*#\s+\S/m.test(head) || wordCount(head) < 80) return null;
   const sources = [];

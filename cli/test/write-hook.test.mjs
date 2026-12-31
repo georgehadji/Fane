@@ -434,3 +434,18 @@ test('readTrial: a missing file is an empty trial; a corrupt or unreadable one s
     assert.ok(!/catch\s*\{\s*trial\s*=/.test(src), f);
   }
 });
+
+test('an article with its own "Sources" section keeps what follows it, in the answer and in an edit', () => {
+  const article = '# Tides\n\n' + 'Filler words for length here. '.repeat(20) + '[1].\n\n## Sources\n\nTides come from the moon.\n\n## Costs\n\nThe last part [1].\n\n## Sources\n\n1. [A](https://example.org/a)\n';
+  const html = renderArticleResult(RESULT({ article, sources: [{ title: 'Tide basics', url: 'https://example.org/a' }] }));
+  assert.match(html, /The last part/);
+  assert.equal(html.split('https://example.org/a">Tide basics</a>').length, 2); // one sources list
+  for (const answer of [html, article]) {
+    const back = parseArticleAnswer(answer);
+    assert.match(back.body, /The last part \[1\]\.$/);
+    assert.deepEqual(back.sources.map(s => s.url), ['https://example.org/a']);
+  }
+  // a list the model wrote itself is still replaced by ours
+  const twice = renderArticleResult(RESULT({ article: '# T\n\nA [1].\n\n## Sources\n\n- made up https://evil.example\n\n## Sources\n\n1. [A](https://example.org/a)\n', sources: [{ title: 'Tide basics', url: 'https://example.org/a' }] }));
+  assert.doesNotMatch(twice, /made up/);
+});

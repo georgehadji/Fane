@@ -14,6 +14,10 @@ const TIMEOUT_MS = 10_000;
 const firstLine = (s) => String(s || '').split('\n').map(l => l.trim()).find(l => /error/i.test(l)) || String(s || '').trim().split('\n')[0] || 'does not parse';
 const clean = (s, dir) => firstLine(s).split(dir).join('').replace(/^[\\/]+/, '').slice(0, 200);
 
+// Only a checker that ran and exited says a file does not parse. One that was killed (the timeout, on a busy computer) or
+// could not start has no exit code, and says nothing about the file.
+const verdict = (err, dir) => (typeof err.code === 'number' ? { status: 'error', detail: clean(err.stderr || err.message, dir) } : { status: 'unchecked', detail: 'the syntax check did not finish' });
+
 const PY_PARSE = 'import ast,sys\nwith open(sys.argv[1],encoding="utf-8") as f: ast.parse(f.read(),sys.argv[1])';
 
 export function createSyntaxChecker({ node = process.execPath, pythons = ['python3', 'python', 'py'] } = {}) {
@@ -43,13 +47,13 @@ export function createSyntaxChecker({ node = process.execPath, pythons = ['pytho
     if (lang === 'javascript') {
       // a .js file may be either module kind; Node versions differ in detecting it, so one of the two must parse
       const kinds = ext === 'js' ? ['mjs', 'cjs'] : [ext];
-      let error = '';
+      let bad = null;
       for (const kind of kinds) {
         const p = join(dir, kind === ext ? file.path : file.path.replace(/\.js$/i, `.${kind}`));
         await writeFile(p, file.content);
-        try { await run(node, ['--check', p], { timeout: TIMEOUT_MS, windowsHide: true }); return { status: 'ok' }; } catch (err) { error ||= clean(err.stderr || err.message, dir); }
+        try { await run(node, ['--check', p], { timeout: TIMEOUT_MS, windowsHide: true }); return { status: 'ok' }; } catch (err) { const v = verdict(err, dir); if (!bad || v.status === 'unchecked') bad = v; }
       }
-      return { status: 'error', detail: error };
+      return bad;
     }
     if (lang === 'python') {
       const py = await findPython();
@@ -57,7 +61,7 @@ export function createSyntaxChecker({ node = process.execPath, pythons = ['pytho
       const p = join(dir, file.path);
       await writeFile(p, file.content);
       // -I: without it `-c` puts the current folder on sys.path, and an ast.py written there by an earlier run would run
-      try { await run(py, [...(py === 'py' ? ['-3'] : []), '-I', '-c', PY_PARSE, p], { timeout: TIMEOUT_MS, windowsHide: true }); return { status: 'ok' }; } catch (err) { return { status: 'error', detail: clean(err.stderr || err.message, dir) }; }
+      try { await run(py, [...(py === 'py' ? ['-3'] : []), '-I', '-c', PY_PARSE, p], { timeout: TIMEOUT_MS, windowsHide: true }); return { status: 'ok' }; } catch (err) { return verdict(err, dir); }
     }
     return { status: 'unchecked' };
   }

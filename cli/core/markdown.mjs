@@ -58,12 +58,13 @@ export function enforceCitations(text, allowed) {
   const ok = new Set([...allowed].map(urlKey));
   const removed = [];
   const out = mapProse(text, (prose) => prose
-    .replace(/\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/gi, (m, label, url) => {
+    // a URL may hold balanced parentheses: https://en.wikipedia.org/wiki/Mercury_(planet)
+    .replace(/\[([^\]]*)\]\((https?:\/\/(?:\([^()\s]*\)|[^)\s])+)\)/gi, (m, label, url) => {
       if (ok.has(urlKey(url))) return m;
       removed.push(url);
       return label;
     })
-    .replace(/https?:\/\/[^\s)\]<>]+/gi, (url) => {
+    .replace(/https?:\/\/(?:\([^()\s\]<>]*\)|[^\s)\]<>])+/gi, (url) => {
       if (ok.has(urlKey(url))) return url;
       removed.push(url);
       return '';

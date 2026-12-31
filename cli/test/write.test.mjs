@@ -878,3 +878,44 @@ test('article pipeline: replayed through a turn that throws, the summary has the
   assert.ok(s.phases.some(p => p.startsWith('sources=ok/')), s.phases.join(' '));
   assert.ok(!s.phases.some(p => p.includes('=done')), s.phases.join(' '));
 });
+
+test('articleTopic does not cut "for", "of" or "on" out of a longer word', () => {
+  assert.equal(articleTopic('write an essay offering tips on sleep'), 'offering tips on sleep');
+  assert.equal(articleTopic('write an article: tides'), 'tides');
+  assert.equal(articleTopic('write an article on 5G'), '5G');
+});
+
+test('renumber leaves code alone, and does not count its brackets as citations', () => {
+  const code = '\n\n```python\nx = items[0]\ny = nums[1] if a else nums [3]\nz = a ? b : c\n```\n\n';
+  const r = renumber('Lists start at zero [2].' + code + 'Use `nums[1]` for the second item [5] .', SOURCES);
+  assert.equal(r.text, 'Lists start at zero [1].' + code + 'Use `nums[1]` for the second item [2].');
+  assert.deepEqual(r.used.map(s => s.url), ['https://example.org/b', 'https://example.org/e']);
+  const c = checkCitations('Lists start at zero [2].' + code + 'Use `nums[1]` for the second item in the list.', SOURCES);
+  assert.deepEqual([c.used, c.invalid], [[2], []]);
+});
+
+test('renumber keeps the space before .NET and .gitignore', () => {
+  assert.equal(renumber('It runs on .NET 8 and edits the .gitignore file [1] , then stops [9] .', SOURCES).text, 'It runs on .NET 8 and edits the .gitignore file [1], then stops.');
+});
+
+test('pipeline: code in an article comes out as the model wrote it', async () => {
+  const block = '```python\nfirst = items[0]\nsecond = items[1]\n```';
+  const draft = article(300, '\n\n' + block);
+  const client = { chat: async () => ({ choices: [{ message: { content: draft }, finish_reason: 'stop' }], usage: { cost: 0.001 } }) };
+  const r = await createArticlePipeline({ client, retrieve: async () => SOURCES })({ topic: 'Python lists', mode: 'speed', words: 300, models: ['m'] });
+  assert.equal(r.ok, true, r.error);
+  assert.ok(r.article.includes(block), r.article.slice(-600));
+  assert.ok(!r.degraded.some(d => /do not exist/.test(d)), r.degraded.join('; '));
+});
+
+test('repairHomoglyphs leaves Δx and Δy alone, and still repairs a two-letter Greek word', () => {
+  assert.equal(repairHomoglyphs('Το Δx και το Δy είναι μικρά').text, 'Το Δx και το Δy είναι μικρά');
+  assert.deepEqual(findHomoglyphs('Το Δx και το Δy είναι μικρά'), []);
+  assert.equal(repairHomoglyphs('τo νερό').text, 'το νερό');
+});
+
+test('an article saved with Windows line ends reads back with its sources', () => {
+  const file = article(120) + sourcesSection(SOURCES.slice(0, 3), 'en');
+  assert.deepEqual(parseArticleAnswer(file.replace(/\n/g, '\r\n')), parseArticleAnswer(file));
+  assert.equal(parseArticleAnswer(file.replace(/\n/g, '\r\n')).sources.length, 3);
+});

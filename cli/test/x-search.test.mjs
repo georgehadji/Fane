@@ -239,3 +239,10 @@ test('patch-x-search: injected code is ASCII with no backticks', () => {
   const { TARGETS } = require('../../patches/patch-x-search.js');
   for (const t of TARGETS) for (const a of t.alts || [t]) for (const s of [a.from, a.to]) assert.ok(/^[\x09\x0a\x20-\x7e]*$/.test(s) && !s.includes('`'), t.name);
 });
+
+test('parseResponse: brackets in the prose around the array do not lose the posts', () => {
+  for (const wrap of [(a) => 'Posts [from X]: ' + a, (a) => a + '\nSources: [1], [2].', (a) => '[[1]](https://x.com/ann/status/1) ' + a + ' [end]']) {
+    const out = parseResponse(body(wrap(JSON.stringify([post(1, { text: 'one [sic]' }), post(2, { text: 'two' })]))));
+    assert.deepEqual(out.map(p => p.text), ['one [sic]', 'two']);
+  }
+});

@@ -189,7 +189,8 @@ async function main() {
   const key = await apiKey(values['key-from-vane']);
   const env = { ...process.env, OPENROUTER_API_KEY: key }; // the CLI reads it from there; never printed
   const call = createRoleCaller({ client: createOpenRouterClient({ apiKey: key }), log: (m) => console.log(`  judge: ${m}`) });
-  const file = values.out || join(ROOT, 'bench', 'results', `articles-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
+  // always .json: the articles go to the folder of the same name without it
+  const file = values.out?.replace(/(?:\.json)?$/, '.json') || join(ROOT, 'bench', 'results', `articles-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
   const dir = file.replace(/\.json$/, '');
   mkdirSync(dir, { recursive: true });
 

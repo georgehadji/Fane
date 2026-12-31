@@ -160,3 +160,17 @@ test('the CLI: --post validates the platform and its own word range, and a post 
   assert.equal(route('write a Facebook post about heat pumps', '--no-auto-article'), null);
   assert.equal(route('write an article about heat pumps').post, undefined);
 });
+
+test('postTopic cuts link words only as whole words: a subject that starts with the same letters stays whole', () => {
+  for (const [q, topic] of [
+    ['write a LinkedIn post about online learning', 'online learning'],
+    ['write a LinkedIn post about offshore wind', 'offshore wind'],
+    ['write a Facebook post on forest fires', 'forest fires'],
+    ['Γράψε μια ανάρτηση για περιβαλλοντικά θέματα', 'περιβαλλοντικά θέματα'],
+    ['write a LinkedIn post: online learning', 'online learning'],
+  ]) assert.equal(postTopic(q), topic, q);
+});
+
+test('a published post keeps the space before a word that starts with a dot', () => {
+  assert.equal(stripCitations('It runs on .NET 8 [1] . Edit the .gitignore [2]!'), 'It runs on .NET 8. Edit the .gitignore!');
+});

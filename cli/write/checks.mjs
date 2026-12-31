@@ -5,7 +5,7 @@
 // Citations are bracketed source numbers, [3] or [1, 4], as in Vane's own answers; the
 // "Sources" list is written by code (sourcesSection), so a model cannot invent a URL.
 import { POSTS, isPost } from '../core/formats.mjs';
-import { enforceCitations } from '../core/markdown.mjs';
+import { enforceCitations, mapProse, segments } from '../core/markdown.mjs';
 import { LANGUAGE_NAMES, countTells, findHomoglyphs, greekTypography, wordCount } from '../core/language.mjs';
 
 // "[3]", "[1, 4]" and ranges "[2–4]" (models write them although the prompt asks for lists)
@@ -14,6 +14,9 @@ const citeNumbers = (group) => group.split(/[,;]/).flatMap((s) => {
   const [a, b = a] = s.split(/[-–]/).map(x => Number(x.trim()));
   return b >= a && b - a < 20 ? Array.from({ length: b - a + 1 }, (_, i) => a + i) : [a, b];
 });
+
+// The space a removed citation leaves before a stop ("then [9] ."); not the one before ".NET" or ".gitignore".
+const SPACE_BEFORE_STOP = /[ \t]+([.,;:!?·])(?=[\s"'»”)\]]|$)/g;
 
 // Sentences of the article body (headings, lists of sources and fragments left out).
 export function sentences(text) {
@@ -34,6 +37,7 @@ export function checkCitations(article, sources) {
   const used = new Set(), invalid = new Set();
   let cited = 0, uncited = 0;
   const numbersMissing = [];
+  article = segments(article).map(s => (s.code ? s.text.replace(CITE, ' ') : s.text)).join(''); // `items[0]` cites nothing
   // every bracketed number counts, in sentences of any length
   for (const m of String(article).matchAll(CITE)) for (const n of citeNumbers(m[1])) (n >= 1 && n <= sources.length ? used : invalid).add(n);
   for (const s of sentences(article)) {
@@ -54,11 +58,11 @@ export function checkCitations(article, sources) {
 // source. -> { text, used: [source...] } with `used[i]` now cited as [i + 1].
 export function renumber(article, sources) {
   const order = new Map();
-  const text = String(article).replace(CITE, (_, group) => {
+  const text = mapProse(article, (prose) => prose.replace(CITE, (_, group) => {
     const nums = citeNumbers(group).filter(n => n >= 1 && n <= sources.length);
     for (const n of nums) if (!order.has(n)) order.set(n, order.size + 1);
     return nums.length ? `[${[...new Set(nums.map(n => order.get(n)))].sort((a, b) => a - b).join(', ')}]` : '';
-  }).replace(/[ \t]+([.,;:!?])/g, '$1');
+  }).replace(SPACE_BEFORE_STOP, '$1'));
   // a model that writes its own link in the body cannot send readers to an address no source gave
   const { text: clean, removed } = enforceCitations(text, sources.map(s => s.url).filter(Boolean));
   return { text: clean, used: [...order.keys()].map(n => sources[n - 1]), removed };
@@ -73,11 +77,11 @@ const SUPERSCRIPT = '⁰¹²³⁴⁵⁶⁷⁸⁹';
 // for its own research sources (a different numbering), and does not touch superscript digits.
 // `used` is the list renumber() returned, so [n] is used[n - 1].
 export function linkCitations(text, used) {
-  return String(text).replace(CITE, (_, group) => citeNumbers(group).map((n) => {
+  return mapProse(text, (prose) => prose.replace(CITE, (_, group) => citeNumbers(group).map((n) => {
     const sup = String(n).replace(/\d/g, d => SUPERSCRIPT[d]);
     const s = used[n - 1];
     return s && isWebUrl(s.url) ? `[${sup}](${safeUrl(s.url)})` : sup;
-  }).join(' '));
+  }).join(' ')));
 }
 
 const HEADING = { en: 'Sources', el: 'Πηγές' };
@@ -101,7 +105,7 @@ export function sourcesSection(used, lang, { html = false } = {}) {
 }
 
 // A post is published without its [n] markers; its sources go in the first comment (formats.mjs says why).
-export const stripCitations = (text) => String(text).replace(/\s*\[(?:\d{1,2}(?:\s*[-–,;]\s*\d{1,2})*)\]/g, '').replace(/[ \t]+([.,;:!?·])/g, '$1').replace(/[ \t]+$/gm, '').trim();
+export const stripCitations = (text) => String(text).replace(/\s*\[(?:\d{1,2}(?:\s*[-–,;]\s*\d{1,2})*)\]/g, '').replace(SPACE_BEFORE_STOP, '$1').replace(/[ \t]+$/gm, '').trim();
 
 const COMMENT_HEAD = { en: 'Sources', el: 'Πηγές' };
 // Plain text, as it is pasted into the comment: "Sources:\n1. Title: https://…".

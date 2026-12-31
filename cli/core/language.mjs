@@ -75,7 +75,7 @@ export function countTells(text, lang) {
 
 // Models sometimes put a Latin look-alike (o, a, e, p, x, v ...) inside a Greek word; the word then
 // searches, sorts and copies wrongly although it reads fine. -> the offending words.
-const MIXED_OK = /^[μΩ]\p{Script=Latin}{1,2}$/u; // units: μm, μg, Ωm
+const MIXED_OK = /^(?:[μΩ]\p{Script=Latin}{1,2}|Δ\p{Script=Latin})$/u; // units (μm, μg, Ωm) and differences (Δx, ΔT)
 export function findHomoglyphs(text) {
   const out = [];
   for (const w of String(text || '').match(/[\p{L}\p{M}]+/gu) || []) {

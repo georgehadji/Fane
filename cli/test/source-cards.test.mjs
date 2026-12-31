@@ -292,3 +292,9 @@ test('chip machine: the pager page is data: it turns while the card is open and 
   m.blur(); m.focus(); assert.equal(m.page, '‹1/2›');
   m.end();
 });
+
+test('card text: the label of an X post is lifted out like the forums', () => {
+  const [x] = CITE_ITEMS([src('https://x.com/a/status/1', 'X post by @a', '[X | 2026-11-12] Batteries last')], '1');
+  assert.deepEqual([x.label, x.text], ['X | 2026-11-12', 'Batteries last']);
+  assert.equal(CITE_ITEMS([src('https://a.com/', 'T', '[Xbox] text')], '1')[0].label, '');
+});

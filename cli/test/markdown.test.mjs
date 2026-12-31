@@ -39,3 +39,11 @@ test('enforceCitations keeps links to allowed URLs, unlinks the rest, and leaves
   assert.deepEqual(r.removed, ['https://evil.test/p', 'https://evil.test/q']);
   assert.deepEqual(enforceCitations('plain text', []).removed, []);
 });
+
+test('enforceCitations reads a URL with parentheses whole', () => {
+  const url = 'https://en.wikipedia.org/wiki/Mercury_(planet)';
+  const keep = 'See [Mercury](' + url + ') now, or (' + url + ').';
+  assert.deepEqual(enforceCitations(keep, [url]), { text: keep, removed: [] });
+  assert.deepEqual(enforceCitations('See [Mercury](' + url + ') now, ' + url + ' too.', []), { text: 'See Mercury now,  too.', removed: [url] });
+  assert.equal(enforceCitations('(https://evil.test/a) and https://evil.test/b(c', []).text, '() and ');
+});

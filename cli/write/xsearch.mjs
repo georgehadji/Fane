@@ -64,9 +64,9 @@ export function parseResponse(body) {
   }
   const citedPosts = new Set([...cited].filter(u => X_POST.test(u)).map(canon));
   let posts = [];
-  const open = text.indexOf('['), close = text.lastIndexOf(']');
-  if (open >= 0 && close > open) {
-    try { posts = JSON.parse(text.slice(open, close + 1)); } catch { /* the URLs below */ }
+  const array = /\[\s*\{[\s\S]*\}\s*\]/.exec(text)?.[0]; // from "[{" to "}]": the prose around it may hold "[1]"
+  if (array) {
+    try { posts = JSON.parse(array); } catch { /* the URLs below */ }
   }
   if (!Array.isArray(posts)) posts = [];
   if (!posts.length) posts = (text.match(X_POST_ANYWHERE) || []).map(url => ({ url }));

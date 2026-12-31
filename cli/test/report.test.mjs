@@ -269,3 +269,10 @@ test('an editing pass that renames the fixed sections is rejected, and a draft w
   const d = await run(fake({ draft: renamed, polish: renamed }));
   assert.ok(d.degraded.some(x => /does not have its fixed sections/.test(x)), d.degraded.join('; '));
 });
+
+test('the draft prompt never lets the writer leave out a section the pipeline requires', async () => {
+  const { prompts } = await import('../write/prompts.mjs');
+  const { user } = prompts.draft({ topic: 't', lang: 'en', words: 600, sources: [], today: '2026-01-01', format: 'report', notes: [] });
+  assert.doesNotMatch(user, /leave the section out/);
+  assert.match(user, /Key figures[\s\S]*keep the heading/);
+});

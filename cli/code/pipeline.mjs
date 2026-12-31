@@ -273,7 +273,11 @@ export function createCodePipeline({ client, retrieve, checkSyntax = notChecked,
         const r = await step('tests', { spec, files, issues: review ? [...review.critical, ...review.high] : [] });
         if (!r.ok) degraded.push(`the tests could not be written (${r.errors.at(-1) || 'no answer'})`);
         else {
-          tests = parseFiles(r.text).filter(t => !files.some(f => sameFile(f.path, t.path)) && t.content.length <= MAX_FILE_CHARS).map(t => ({ ...t, role: 'test' }));
+          for (const t of parseFiles(r.text).filter(x => !files.some(f => sameFile(f.path, x.path)) && x.content.length <= MAX_FILE_CHARS)) {
+            // as in normalizeSpec: "test" and "test/a.py" cannot both be written
+            if ([...files, ...tests].some(f => isFolderOf(f.path, t.path) || isFolderOf(t.path, f.path))) degraded.push(`${t.path.slice(0, 60)} was not kept: a file or folder of the same name exists`);
+            else tests.push({ ...t, role: 'test' });
+          }
           if (!tests.length) degraded.push('the test answer held no usable test file');
           await check(tests);
         }

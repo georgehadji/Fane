@@ -57,7 +57,7 @@ async function KLEON(fetchImpl) {
     return items;
   } catch (err) {
     store.items = [];
-    store.at = Date.now();
+    store.at = Date.now() - 540000; // tried again after one minute, not ten
     return [];
   }
 }
@@ -66,7 +66,10 @@ async function KLEON(fetchImpl) {
 // An extra array element (the Kleon feed promise) is appended before the `]`, so the story list afterwards is
 // deduplicated, shuffled and trimmed exactly like the rest.
 const FROM = '"el"}))])).flat()';
-const TO = `"el"}))` + `,(async()=>await (${KLEON})())()` + `]))` + `.flat()`;
+const to = (source) => `"el"}))` + `,(async()=>await (${source})())()` + `]))` + `.flat()`;
+// V1 kept a failed feed for ten minutes.
+const KLEON_V1 = String(KLEON).replace(' - 540000; // tried again after one minute, not ten', ';');
+const TARGETS = [{ name: 'Austin Kleon in Discover', file: FILES.discoverRoute, ladder: ['fresh', 'V1'], alts: [{ from: FROM, to: to(KLEON) }, { from: to(KLEON_V1), to: to(KLEON) }] }];
 
-module.exports = { TARGETS: [{ name: 'Austin Kleon in Discover', file: FILES.discoverRoute, from: FROM, to: TO }], KLEON };
-if (require.main === module) run('patch-discover-kleon', module.exports.TARGETS);
+module.exports = { TARGETS, KLEON };
+if (require.main === module) run('patch-discover-kleon', TARGETS);

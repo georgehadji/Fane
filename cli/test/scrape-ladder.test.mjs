@@ -85,3 +85,29 @@ test('patch-scrape-ladder: a non-http url is not sent to Ladder', async () => {
 
 // ---------- target application: tested via planPatch against the real bundle in check-ladder.cjs,
 // and target shapes are checked by patches.test.mjs ----------
+// The guard with this patch's edits, run as the bundle runs it.
+const { GUARD } = require('../../patches/patch-scrape-guard.js');
+function ladderGuard() {
+  let guard = GUARD;
+  for (const t of TARGETS.slice(2)) {
+    const { from, to } = t.alts ? t.alts[0] : t;
+    assert.ok(guard.includes(from), t.name);
+    guard = guard.replace(from, () => to);
+  }
+  const config = /var FANE_LADDER=[\s\S]*?\}\)\(\);/.exec(TARGETS[1].to)[0];
+  const { route, check } = new Function('require', 'process', config + guard + ';return FANE_GUARD()')(require, { env: {} });
+  const allowed = async (url) => { let ok = false; await route({ request: () => ({ url: () => url, method: () => 'GET' }), continue: async () => { ok = true; }, abort: async () => {} }); return ok; };
+  return { allowed, check };
+}
+
+test('patch-scrape-ladder: a private address is refused however deep the Ladder URL is nested', async () => {
+  const { allowed, check } = ladderGuard();
+  const ladder = 'http://host.docker.internal:9081/';
+  assert.equal(await allowed(ladder + 'https://93.184.216.34/story'), true);
+  for (let n = 1; n <= 8; n++) {
+    const url = ladder.repeat(n) + 'http://127.0.0.1:3000/api/config';
+    assert.equal(await allowed(url), false, String(n));
+    await assert.rejects(check(url), /private address/, String(n));
+  }
+  assert.equal(await allowed(ladder.repeat(6) + 'http://host.docker.internal:3000/api/config'), false);
+});

@@ -354,8 +354,10 @@ export function splitSentences(md) {
 export function verifyCitations(message, sources, { threshold = THRESHOLD } = {}) {
   const srcText = sources.map(s => `${s.title || ''} ${s.content || ''}`);
   const srcTok = srcText.map(tokenize);
-  // lookahead, so "1,250,000" loses both commas (consuming the digit left "1250,000")
-  const srcNum = srcText.map(t => t.replace(/(\d),(?=\d{3})/g, '$1'));
+  // "1,250,000" -> "1250000", but not the list "2015,2020"
+  const srcNum = srcText.map(t => t.replace(/(?<!\d)\d{1,3}(?:,\d{3})+(?!\d)/g, m => m.replace(/,/g, '')));
+  // whole numbers only: "25" is not in "2025"
+  const hasNumber = (text, x) => new RegExp(`(?<!\\d)${x.replace(/\./g, '\\.')}(?!\\d)`).test(text);
   const r = { sentences: 0, cited: 0, supported: 0, uncited: 0, uncitedSentences: [], supportRate: null, weak: [], numbersMissing: [], invalidCitations: [] };
   for (const sentence of splitSentences(message)) {
     const cites = [...sentence.matchAll(CITE_RE)].flatMap(m => m[1].split(',').map(Number));
@@ -375,7 +377,7 @@ export function verifyCitations(message, sources, { threshold = THRESHOLD } = {}
       overlap = Math.max(overlap, hit / tok.size);
     }
     const numbers = [...new Set((body.match(/\d[\d,]*(?:\.\d+)?/g) || []).map(x => x.replace(/,(?=\d{3})/g, '').replace(/[.,]$/, '')))].filter(x => x.replace(/\D/g, '').length >= 2);
-    const missing = numbers.filter(x => !valid.some(n => srcNum[n - 1].includes(x)));
+    const missing = numbers.filter(x => !valid.some(n => hasNumber(srcNum[n - 1], x)));
     if (missing.length) r.numbersMissing.push({ sentence, numbers: missing, cites: valid });
     if (valid.length && overlap >= threshold && !missing.length) r.supported++;
     else if (overlap < threshold) r.weak.push({ sentence, cites, overlap: Math.round(overlap * 100) / 100 });

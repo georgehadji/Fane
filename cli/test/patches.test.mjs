@@ -293,7 +293,7 @@ test('patch-discover-cards: pictures load lazily and every card names its outlet
   assert.ok(/"data-fane-outlet":"",children:\([^]*?\)\(e\.url\)}\),\(0,a\.jsx\)\("h3"/.test(out), 'the outlet comes before the card title');
   assert.ok(files[FILES.appCss].includes('[data-fane-outlet]{'));
   assert.ok(TARGETS.every(t => t.file.startsWith('/home/vane/public/')), 'the page is client-rendered: a reload is enough, no restart');
-  assert.ok(/^[\x20-\x7e\n]*$/.test(String(HOST)), 'what this patch injects is ASCII');
+  assert.ok(/^[\x20-\x7e\r\n]*$/.test(String(HOST)), 'what this patch injects is ASCII');
   assert.deepEqual(['https://www.tanea.gr/2026/a?b=1', 'https://news.example.co.uk/x', 'not a url'].map(HOST), ['tanea.gr', 'news.example.co.uk', '']);
 });
 
@@ -347,7 +347,7 @@ test('patch-summary-heading: a summary page links its title, puts the answer fir
       files = { ...files, ...r.next };
     }
   }
-  for (const f of [summary.HEADING, summary.ISSUM]) assert.ok(/^[\x20-\x7e\n]*$/.test(String(f)), 'what this patch injects is ASCII'); // greek-lang's LANG is not
+  for (const f of [summary.HEADING, summary.ISSUM]) assert.ok(/^[\x20-\x7e\r\n]*$/.test(String(f)), 'what this patch injects is ASCII'); // greek-lang's LANG is not
   const jsx = { Fragment: 'F', jsxs: (type, props) => ({ type, props }), jsx: (type, props) => ({ type, props }) };
   const render = new Function(`${files[FILES.messageClient]}; return render`)();
   const page = (query, { b = true, h = 'answer' } = {}) => render({ message: { query } }, jsx, null, [], b, h);
@@ -901,7 +901,7 @@ test('the browser readers and SUMMARY_QUESTION agree on every question the link 
 
 test('SUMMARY_QUESTION is injectable: ASCII, no backticks, no closure', () => {
   const src = SUMMARY_QUESTION.toString();
-  assert.ok(/^[\x20-\x7e\n]*$/.test(src), 'ASCII');
+  assert.ok(/^[\x20-\x7e\r\n]*$/.test(src), 'ASCII');
   assert.ok(!src.includes('`'));
   assert.deepEqual(new Function(`return (${src})(${JSON.stringify(asked('t', 'https://a.gr/'))})`)(), { title: 't', url: 'https://a.gr/' });
 });

@@ -59,8 +59,10 @@ const CONFIG =
 const PRIV_FROM = ',"localhost"===h||h.endsWith(".localhost"))return!0;';
 const PRIV_TO = `${PRIV_FROM}/*fane:priv-ladder*/if(FANE_LADDER&&FANE_LADDER.host&&h===FANE_LADDER.host)return!1;`;
 const BAD_FROM = 'bad=async u=>{let p;try{p=new URL(u)}catch{return!0}return!/^https?:$/.test(p.protocol)||await priv(p.hostname)}';
-const BAD_TO =
+// V1 stopped unwrapping after four levels and judged the proxy's own host, which is allowed; now a deeper one is refused.
+const BAD_V1 =
   'bad=async u=>{try{let t=String(u),p,n=0;for(;;){if(p=new URL(t),n++>3||!FANE_LADDER||!FANE_LADDER.host||p.hostname.toLowerCase()!==FANE_LADDER.host)break;t=decodeURIComponent(p.pathname+p.search).replace(/^\\//,"").replace(/^(api|raw)\\//,"")}return!/^https?:$/.test(p.protocol)||await priv(p.hostname)}catch{return!0}}';
+const BAD_TO = BAD_V1.replace('n++>3||!FANE_LADDER||', '!FANE_LADDER||').replace('break;t=', 'break;if(n++>3)return!0;t=');
 
 const TARGETS = [
   {
@@ -76,7 +78,7 @@ const TARGETS = [
     to: `this.scheduleIdleKill()}}static async scrape(a){return await (${LADDER_FALLBACK})(a,u=>this.fanePage(u),FANE_LADDER)}}${CONFIG}let h=g}};`,
   },
   { name: 'the proxy host is allowed through the scraper guard', file: FILES.research, from: PRIV_FROM, to: PRIV_TO, marker: '/*fane:priv-ladder*/' },
-  { name: "a Ladder URL's own target is checked", file: FILES.research, from: BAD_FROM, to: BAD_TO },
+  { name: "a Ladder URL's own target is checked", file: FILES.research, ladder: ['fresh', 'V1'], alts: [{ from: BAD_FROM, to: BAD_TO }, { from: BAD_V1, to: BAD_TO }] },
 ];
 
 module.exports = { TARGETS, LADDER_FALLBACK };

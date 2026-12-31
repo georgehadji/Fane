@@ -641,3 +641,23 @@ test('code pipeline: replayed through a turn that throws, the summary has the wh
   assert.ok(s.phases.some(p => p.startsWith('docs=ok/')), s.phases.join(' '));
   assert.ok(!s.phases.some(p => p.includes('=done')), s.phases.join(' '));
 });
+
+test('pipeline: a test file that clashes with a source file or folder is dropped and listed, not written', async () => {
+  const { writeCodeFiles } = await import('../runners.mjs');
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const spec = JSON.stringify({ ...SPEC, files: [{ path: 'test', purpose: 'a shell script' }, { path: 'count.mjs', purpose: 'counts words' }] });
+  const block = (path) => 'File: ' + path + '\n```js\nexport const a = 1;\n```\n';
+  const client = fakeClient(answers({ spec, generate: '```js\nexport const b = 2;\n```', review: JSON.stringify({ verdict: 'approved' }), tests: block('test/count.test.mjs') + block('checks/a.test.mjs') }));
+  const r = await createCodePipeline({ client, checkSyntax: syntaxOk })({ request: 'write a JavaScript CLI that counts words', mode: 'balanced', models: ['m'] });
+  assert.equal(r.ok, true, r.error);
+  const dir = mkdtempSync(join(tmpdir(), 'fane-clash-'));
+  try { assert.deepEqual((await writeCodeFiles(join(dir, 'out'), r)).sort(), ['README.md', 'checks/a.test.mjs', 'count.mjs', 'test']); } finally { rmSync(dir, { recursive: true, force: true }); }
+  assert.ok(r.degraded.some(d => /test\/count\.test\.mjs/.test(d)), r.degraded.join('; '));
+});
+
+test('syntax check: a checker that cannot run leaves the file unchecked, not broken', async () => {
+  const check = createSyntaxChecker({ node: 'fane-no-such-node', pythons: [] });
+  assert.deepEqual((await check([{ path: 'a.mjs', content: 'export const a = 1;' }, { path: 'b.js', content: 'x = 1' }])).map(r => r.status), ['unchecked', 'unchecked']);
+});

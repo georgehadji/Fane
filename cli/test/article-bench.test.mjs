@@ -88,3 +88,20 @@ test('compareArticles flags drops past the tolerance and ignores missing numbers
   assert.equal(worse.regressions.length, 4);
   assert.ok(worse.regressions.some(r => /judged claim support 0.8 -> 0.6/.test(r)));
 });
+
+test('--out without .json still saves the measurements next to the articles folder', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { existsSync, mkdtempSync, readFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const dir = mkdtempSync(join(tmpdir(), 'fane-bench-'));
+  const offline = '--import=data:text/javascript,globalThis.fetch=async()=>{throw%20new%20Error("offline")}';
+  try {
+    execFileSync(process.execPath, [fileURLToPath(new URL('../../scripts/article-bench.mjs', import.meta.url)), '--modes', 'speed', '--only', 'symplectic', '--out', join(dir, 'results')], {
+      env: { ...process.env, OPENROUTER_API_KEY: 'test', NODE_OPTIONS: offline, VANE_URL: 'http://127.0.0.1:9', VANE_CONTAINER: 'fane-test-none' }, stdio: 'pipe', timeout: 60_000,
+    });
+    assert.ok(existsSync(join(dir, 'results')));
+    assert.equal(JSON.parse(readFileSync(join(dir, 'results.json'), 'utf8')).runs.length, 1);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

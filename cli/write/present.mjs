@@ -72,7 +72,8 @@ export function renderArticleResult(r) {
   ].filter(Boolean).join(' · ');
   const notes = [...new Set([...r.degraded, ...r.checks.items.filter(i => i.level !== 'ok').map(i => `${i.name}: ${i.detail}`)])].slice(0, 6);
   // r.article ends with the Markdown sources list; the web answer writes its own, with HTML links
-  const [body] = articleMarkdown(r.article).split(/\n\n(?=## (?:Sources|Πηγές)\n)/);
+  // (only lists at the end: a "## Sources" section of the article itself stays)
+  const body = articleMarkdown(r.article).replace(/(?:\n\n## (?:Sources|Πηγές)(?:\n+(?:\d+\.|[-*]) [^\n]*)*)+\s*$/, '');
   return `${linkCitations(body, r.sources).trimEnd()}${sourcesSection(r.sources, lang, { html: true }).trimEnd()}\n\n${quiet([escapeHtml(summary), ...notes.map(n => escapeHtml(n))])}`;
 }
 

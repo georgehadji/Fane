@@ -130,16 +130,26 @@ export async function runArticle(opts) {
   await writeArticleResult(r, opts);
 }
 
+// The run is paid for, so a file that cannot be written (missing folder, open elsewhere) must not lose its result: the
+// caller then prints it. -> true when saved
+async function saveOut(file, text, json) {
+  if (!file) return false;
+  const { writeFile } = await import('node:fs/promises');
+  try { await writeFile(file, text); } catch (err) {
+    process.stderr.write(`vane: could not write ${file} (${err.message}): the result is printed instead\n`);
+    process.exitCode = 1;
+    return false;
+  }
+  if (!json) process.stderr.write(`vane: saved ${file}\n`);
+  return true;
+}
+
 async function writeArticleResult(r, opts) {
   if (!r.ok) throw new Error(r.error);
-  if (opts.out) {
-    const { writeFile } = await import('node:fs/promises');
-    await writeFile(opts.out, r.article);
-    if (!opts.json) process.stderr.write(`vane: saved ${opts.out}\n`);
-  }
+  const saved = await saveOut(opts.out, r.article, opts.json);
   if (opts.json) console.log(JSON.stringify(r, null, 2));
   else {
-    if (!opts.out) console.log(r.article);
+    if (!saved) console.log(r.article);
     printArticleReport(r);
   }
 }
@@ -297,13 +307,9 @@ export async function runBrainstorm(opts) {
   if (!r.ok) throw new Error(r.error);
   const markdown = renderBrainstorm(r);
   if (r.stopped) process.exitCode = 1; // the ideas are shown, but the provider stopped the run before it finished
-  if (opts.out) {
-    const { writeFile } = await import('node:fs/promises');
-    await writeFile(opts.out, `${markdown}\n`);
-    log(`saved ${opts.out}`);
-  }
+  const saved = await saveOut(opts.out, `${markdown}\n`, opts.json);
   if (opts.json) return console.log(JSON.stringify(r, null, 2));
-  if (!opts.out) console.log(markdown);
+  if (!saved) console.log(markdown);
   const cost = r.cost ? ` · ≈ $${r.cost.toFixed(4)}` : '';
   log(`${r.ideas.length} ideas in ${r.themes.length} themes, ${r.picked.length} picked, ${r.mode} · ${r.calls} model calls${cost} · ${Math.round(r.ms / 1000)} s`);
   for (const d of r.degraded) log(`degraded: ${d}`);

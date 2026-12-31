@@ -794,3 +794,8 @@ test('--image options are validated', () => {
   assert.throws(() => parseCli(['x', '--image', '--via', 'fax']), /Invalid --via/);
   assert.throws(() => parseCli(['x', '--image', '--via', 'chat', '--image-model', 'a/b']), /cannot be combined/);
 });
+
+test('isImageRequest: Greek requests whose words end in a final sigma', () => {
+  for (const q of ['φτιάξε μια εικόνα της Ακρόπολης', 'Δημιούργησε μια φωτογραφία της Αθήνας τη νύχτα', 'Φτιάξε τρεις εικόνες με γάτες', 'σχεδίασε τέσσερις εικόνες για μια αφίσα']) assert.ok(isImageRequest(q), q);
+  for (const q of ['φτιάξε μια περίληψη της εικόνας της αγοράς', 'δημιούργησε μια λίστα της ομάδας']) assert.ok(!isImageRequest(q), q);
+});
