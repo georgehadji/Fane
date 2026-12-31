@@ -8,7 +8,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { DEFAULT_X_MODEL, MAX_POSTS, XAI_URL, createXSearch, findXaiKey, parseResponse, searchX, toResults, xCallBudget, xRequest } from '../write/xsearch.mjs';
+import { CACHE_MS, DEFAULT_X_MODEL, MAX_POSTS, XAI_URL, createXSearch, findXaiKey, parseResponse, searchX, sinceFor, toResults, xCallBudget, xRequest, xUsage } from '../write/xsearch.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -30,14 +30,36 @@ test('findXaiKey: the provider whose Base URL is api.x.ai, with a key; nothing e
 
 // ---- the request ----
 
-test('xRequest: one x_search tool, the queries (three at most) in the prompt, nothing stored', () => {
-  const r = xRequest(['solar power', 'solar power', 'heat pumps', 'a', 'b'], 'grok-test');
+test('xRequest: one x_search tool, one topic in the prompt unless asked for more, nothing stored', () => {
+  const queries = ['', 'solar power', 'solar power', 'heat pumps', 'a', 'b'];
+  const r = xRequest(queries, 'grok-test');
   assert.equal(r.model, 'grok-test');
   assert.deepEqual(r.tools, [{ type: 'x_search' }]);
-  assert.equal(r.store, false);
-  assert.match(r.input[0].content, /"solar power"; "heat pumps"; "a"\./); // deduplicated, three
-  assert.doesNotMatch(r.input[0].content, /"b"/);
+  assert.deepEqual([r.store, r.max_turns], [false, 2]);
+  assert.match(r.input[0].content, /about: "solar power"\./);
+  const three = xRequest(queries, 'grok-test', { topics: 3, maxTurns: 1 }); // what the probe sends
+  assert.match(three.input[0].content, /"solar power"; "heat pumps"; "a"\./); // deduplicated
+  assert.equal(three.max_turns, 1);
   assert.equal(xRequest(['q']).model, DEFAULT_X_MODEL);
+  assert.deepEqual(xRequest(['q'], 'm', { since: '2026-12-24' }).tools, [{ type: 'x_search', from_date: '2026-12-24' }]);
+});
+
+test('sinceFor: a named recent period sets the first day, in English and Greek; the widest wins; otherwise none', () => {
+  const now = Date.parse('2026-12-31T10:00:00Z');
+  const table = [
+    [['AI news today'], '2026-12-30'], [['τι λένε σήμερα για την AI'], '2026-12-30'], [['τι έγινε χθες'], '2026-12-30'],
+    [['opinions this week'], '2026-12-24'], [['αυτή την εβδομάδα'], '2026-12-24'],
+    [['latest iPhone rumors'], '2026-11-30'], [['οι τελευταίες εξελίξεις'], '2026-11-30'], [['αυτόν τον μήνα'], '2026-11-30'],
+    [['news today', 'news this month'], '2026-11-30'],
+    [['AI coding assistants', 'week planner apps'], null], [['σημερινός'], null], [[], null], [undefined, null],
+  ];
+  for (const [queries, day] of table) assert.equal(sinceFor(queries, now), day, String(queries));
+});
+
+test('xUsage: what xAI bills, its own total when it gives one, zeros and null when it does not', () => {
+  const usage = { input_tokens: 5398, output_tokens: 1720, cost_in_usd_ticks: 442000000, server_side_tool_usage_details: { x_search_calls: 1, x_posts_fetched: 7, x_users_fetched: 0 } };
+  assert.deepEqual(xUsage({ usage }), { searches: 1, posts: 7, users: 0, tokensIn: 5398, tokensOut: 1720, usd: 0.0442 });
+  assert.deepEqual(xUsage(undefined), { searches: 0, posts: 0, users: 0, tokensIn: 0, tokensOut: 0, usd: null });
 });
 
 // ---- the response ----
@@ -122,9 +144,9 @@ test('createXSearch: at most maxCalls per research block, each block counted on 
   const fetchImpl = okFetch([post(1)]);
   const search = createXSearch({ fetchImpl, readKey: async () => 'k', maxCalls: 2 });
   const a = {}, b = {};
-  for (let i = 0; i < 4; i++) await search({ queries: ['q'], block: a });
+  for (let i = 0; i < 4; i++) await search({ queries: [`q${i}`], block: a });
   assert.equal(fetchImpl.calls.length, 2);
-  await search({ queries: ['q'], block: b });
+  await search({ queries: ['other'], block: b });
   assert.equal(fetchImpl.calls.length, 3);
   const off = createXSearch({ fetchImpl, readKey: async () => 'k', maxCalls: 0 });
   assert.deepEqual(await off({ queries: ['q'], block: {} }), []);
@@ -181,8 +203,30 @@ test('createXSearch: a cap given with the call replaces the factory default', as
   const search = createXSearch({ fetchImpl, readKey: async () => 'k', maxCalls: 2 });
   const block = {};
   await search({ queries: ['q'], block, maxCalls: 1 });
-  await search({ queries: ['q'], block, maxCalls: 1 });
+  await search({ queries: ['another'], block, maxCalls: 1 });
   assert.equal(fetchImpl.calls.length, 1);
+});
+
+test('createXSearch: the same question within CACHE_MS is served from memory, costs no call and no budget; an empty answer is never kept', async () => {
+  let clock = 1_000_000;
+  const fetchImpl = okFetch([post(1)]), logs = [];
+  const search = createXSearch({ fetchImpl, readKey: async () => 'k', maxCalls: 1, now: () => clock, log: (m) => logs.push(m) });
+  const block = {};
+  const first = await search({ queries: ['q'], block });
+  first[0].metadata.title = 'changed by the caller';
+  const again = await search({ queries: ['q'], block }); // the budget of this block is spent
+  assert.deepEqual([fetchImpl.calls.length, again.length, again[0].metadata.title], [1, 1, 'X post by @user1']);
+  assert.match(logs[1], /from memory, no call/);
+  assert.deepEqual(await search({ queries: ['q'], block, maxCalls: 0 }), []); // switched off is off
+  clock += CACHE_MS;
+  await search({ queries: ['q'], block: {} });
+  assert.equal(fetchImpl.calls.length, 2);
+
+  const empty = okFetch([]);
+  const none = createXSearch({ fetchImpl: empty, readKey: async () => 'k' });
+  await none({ queries: ['q'], block: {} });
+  await none({ queries: ['q'], block: {} });
+  assert.equal(empty.calls.length, 2);
 });
 
 // ---- the patch ----

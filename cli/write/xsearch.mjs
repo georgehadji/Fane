@@ -13,11 +13,18 @@
 //    are `url_citation`s of the form x.com/i/status/<id> (not the handle form the text uses), so posts are matched by id.
 
 import { DEFAULT_MODE, EFFORT } from '../core/effort.mjs';
+import { fold } from '../core/language.mjs';
 
 export const XAI_HOST = 'api.x.ai';
 export const XAI_URL = `https://${XAI_HOST}/v1/responses`;
-export const DEFAULT_X_MODEL = 'grok-4.7'; // the model docs.x.ai uses in its x_search examples; FANE_X_MODEL overrides
+// Model and topics were measured with scripts/xsearch-probe.mjs (2026-12-31, one call per row): grok-4.7 with three topics
+// took 20 s and $0.133 and kept no post, with one topic 67 s and $0.112; grok-4.3 with one topic took 15 s and $0.044
+// for 7 posts. max_turns 1 saved nothing ($0.136). FANE_X_MODEL overrides the model.
+export const DEFAULT_X_MODEL = 'grok-4.3';
 export const X_MAX_CALLS = 2; // per research block
+export const X_TOPICS = 1; // queries of one social_search that go into the prompt: each is a search of its own, billed by post
+export const CACHE_MS = 10 * 60_000; // the same request again (a regenerated answer) is served from memory
+export const X_MAX_TURNS = 2;
 export const MAX_POSTS = 8;
 export const POST_CHARS = 400;
 const TIMEOUT_MS = 90_000; // a live call took 39 s (three server-side searches); 45 s timed out
@@ -30,18 +37,44 @@ const X_POST_ANYWHERE = /https?:\/\/(?:(?:www|mobile)\.)?(?:x|twitter)\.com\/\w+
 export const findXaiKey = (modelProviders) =>
   (modelProviders || []).find(p => String(p.config?.baseURL || '').includes(XAI_HOST) && p.config?.apiKey)?.config.apiKey || null;
 
-export function xPrompt(queries) {
-  const topics = [...new Set((queries || []).map(q => String(q).trim()).filter(Boolean))].slice(0, 3);
+export function xPrompt(queries, max = X_TOPICS) {
+  const topics = [...new Set((queries || []).map(q => String(q).trim()).filter(Boolean))].slice(0, max);
   return `Search X (Twitter) for posts about: ${topics.map(t => `"${t}"`).join('; ')}.\n\nReply with only a JSON array (no prose, no code fence) of at most ${MAX_POSTS} objects with the keys "url", "text" and "date". "url" is the post's own link (https://x.com/<handle>/status/<id>) exactly as the search returned it; "text" is the post's text, shortened to ${POST_CHARS} characters; "date" is YYYY-MM-DD. Include only posts the search returned and never write a link you did not get from it. Reply [] when nothing relevant was found.`;
 }
 
-export const xRequest = (queries, model = DEFAULT_X_MODEL) => ({
+// The first day to search (YYYY-MM-DD, UTC) when a query names a recent period, else null: xAI then skips older posts.
+// Matched on folded text (no accents, final sigma as sigma); \b does not work next to Greek letters.
+const RECENT = [
+  [1, /\b(today|tonight|yesterday)\b|(?<!\p{L})(σημερα|αποψε|χθεσ|χτεσ)(?!\p{L})/u],
+  [7, /\b(this|past|last) week\b|(?<!\p{L})εβδομαδα(?!\p{L})/u],
+  [31, /\b(this|past|last) month\b|\b(latest|recent|recently)\b|(?<!\p{L})(μηνα|προσφατ\p{L}*|τελευται\p{L}*)(?!\p{L})/u],
+];
+export function sinceFor(queries, now = Date.now()) {
+  const text = fold((queries || []).join('\n'));
+  const days = RECENT.filter(([, re]) => re.test(text)).at(-1)?.[0]; // the widest period named, so "today" cannot hide "this month"
+  return days ? new Date(now - days * 86_400_000).toISOString().slice(0, 10) : null;
+}
+
+// `topics` and `maxTurns` are parameters for scripts/xsearch-probe.mjs, which measures what each one costs.
+export const xRequest = (queries, model = DEFAULT_X_MODEL, { topics = X_TOPICS, maxTurns = X_MAX_TURNS, since = null } = {}) => ({
   model,
-  input: [{ role: 'user', content: xPrompt(queries) }],
-  tools: [{ type: 'x_search' }],
-  max_turns: 2,
+  input: [{ role: 'user', content: xPrompt(queries, topics) }],
+  tools: [{ type: 'x_search', ...(since && { from_date: since }) }],
+  max_turns: maxTurns,
   store: false,
 });
+
+// What a response says it used. Posts and profiles are what xAI bills ($5 and $10 per 1,000, not de-duplicated), next
+// to the tokens; `usd` is the response's own total when it gives one (cost_in_usd_ticks, 1e10 to the dollar), else null.
+export function xUsage(body) {
+  const u = body?.usage || {}, t = u.server_side_tool_usage_details || {};
+  const n = (v) => (Number.isFinite(v) ? v : 0);
+  return {
+    searches: n(t.x_search_calls), posts: n(t.x_posts_fetched), users: n(t.x_users_fetched),
+    tokensIn: n(u.input_tokens), tokensOut: n(u.output_tokens),
+    usd: Number.isFinite(u.cost_in_usd_ticks) ? u.cost_in_usd_ticks / 1e10 : null,
+  };
+}
 
 const strip = (s) => String(s ?? '').replace(/<[^>]*>/g, ' ').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, ' ').replace(/\s+/g, ' ').trim();
 // A post is its status id: the live response cites x.com/i/status/<id> while the text links x.com/<handle>/status/<id>.
@@ -91,27 +124,36 @@ export const toResults = (posts) => posts.filter(p => p.text).map(p => {
 });
 
 // readKey() -> the xAI key or null (read at every call: a key added in Vane's settings needs no restart).
-export function createXSearch({ fetchImpl = fetch, readKey, model = DEFAULT_X_MODEL, maxCalls = X_MAX_CALLS, timeoutMs = TIMEOUT_MS, log = () => {} } = {}) {
+export function createXSearch({ fetchImpl = fetch, readKey, model = DEFAULT_X_MODEL, maxCalls = X_MAX_CALLS, timeoutMs = TIMEOUT_MS, now = Date.now, log = () => {} } = {}) {
   const used = new WeakMap();
+  const cache = new Map(); // request body -> { at, posts }; only answers with posts
   return async function search({ queries, block, maxCalls: cap = maxCalls }) {
     if (!block || typeof block !== 'object') return []; // no research to count the cost against: no call
     let key = null;
     try { key = await readKey(); } catch { /* no key */ }
     if (!key) return [];
+    if (cap <= 0 || !(queries || []).some(q => String(q).trim())) return [];
+    const started = now();
+    const request = JSON.stringify(xRequest(queries, model, { since: sinceFor(queries, started) }));
+    for (const [k, v] of cache) if (started - v.at >= CACHE_MS) cache.delete(k);
+    const hit = cache.get(request);
+    if (hit) { log(`x_search: ${hit.posts.length} post(s) from memory, no call`); return toResults(hit.posts); }
     const n = used.get(block) || 0;
     if (n >= cap) return [];
-    if (!(queries || []).some(q => String(q).trim())) return [];
     used.set(block, n + 1);
     try {
       const res = await fetchImpl(XAI_URL, {
         method: 'POST',
         headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(xRequest(queries, model)),
+        body: request,
         signal: AbortSignal.timeout(timeoutMs),
       });
       if (!res.ok) { log(`x_search: HTTP ${res.status}`); return []; }
-      const posts = parseResponse(await res.json());
-      log(`x_search: ${posts.length} post(s) for ${(queries || []).length} query(ies)`);
+      const body = await res.json();
+      const posts = parseResponse(body).filter(p => p.text), u = xUsage(body);
+      const cost = u.usd === null ? '' : `, $${u.usd.toFixed(3)}`;
+      log(`x_search: ${posts.length} post(s) kept of ${u.posts} fetched in ${u.searches} search(es), ${Math.round((now() - started) / 1000)} s${cost}`);
+      if (posts.length) cache.set(request, { at: now(), posts });
       return toResults(posts);
     } catch (err) {
       log(`x_search failed: ${err.name === 'TimeoutError' ? 'timed out' : err.message}`);

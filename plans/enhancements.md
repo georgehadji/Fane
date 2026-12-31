@@ -178,6 +178,8 @@ Because it runs inside the cache, the cost is paid once per topic per refresh, m
 ### 3. x_search is a per-mode budget
 **Done 2026-11-13** (`EFFORT.xSearchCalls`, `xCallBudget` and the per-call cap in `cli/write/xsearch.mjs`, `CALL`/`CALL_V1` in `patch-x-search`; tests in `x-search.test.mjs` and `effort.test.mjs`). The mode is `b.mode` in the social tool. Not run live: no xAI key is set, so a Balanced call and the Speed skip are shown by the unit tests only.
 
+**Cost lowered 2026-12-31** (`cli/write/xsearch.mjs`, `scripts/xsearch-probe.mjs`): grok-4.3 instead of grok-4.7, one topic per call instead of three, `from_date` when the question names a recent period, a 10-minute cache, and what xAI billed in the log. Two live calls, one from the probe and one through `searchX` in the container: $0.044 and 15 s, $0.046 and 19 s, 7 of 7 fetched posts kept both times (the old settings, one call: $0.133, 20 s, none of 20 kept). `max_turns: 1` was measured and not used ($0.136). Not checked: a whole Social answer in the web UI with the new settings.
+
 **Now.** `patch-x-search` calls `searchX` in every mode, at most `FANE_X_MAX_CALLS` (2) per research. One call takes 40-90 s and about $0.15, which is most of a Speed answer's time.
 
 **Design.** The budget becomes part of the mode's profile, the one place that knows what a mode spends:
