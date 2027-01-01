@@ -15,6 +15,9 @@
 //  5. Platform and date were dropped. -> prefix "[Hacker News | 2025-03-14]"; ranking
 //     keeps using the original text.
 //  6. Writer: community posts are opinions; report consensus, disagreement and dates.
+//  7. The writer saw that prefix as a citation and wrote "[X | 2026-12-30]" instead of the source's number, so the answer
+//     had no chips. -> in the writer's prompt only (both routes) it becomes attributes of the <result> tag (RESULT_TAG);
+//     the stored source keeps the prefix, which the source cards and the page reader use.
 const { run } = require('./lib/apply-targets');
 const { FILES, RANK_ON_ORIGINAL_TEXT } = require('./lib/vane');
 
@@ -40,6 +43,19 @@ const search = (engines, sites) => String.raw`return{type:"search_results",resul
 const SEARCH = search(REDDIT_ENGINES, [REDDIT, X]);
 const SEARCH_V2 = search(REDDIT_ENGINES, [REDDIT]); // before X
 const SEARCH_V1 = search(['yandex', 'google', 'duckduckgo', 'brave', 'startpage'], [REDDIT]);
+
+// Rest of a <result ...> tag and its text, for a result's content. A page found by several queries has its chunks joined, so
+// the same prefix can come again at the start of a later line. Injected as source text: no closure, ASCII, no backticks.
+function RESULT_TAG(content) {
+  var text = String(content), m = /^\[(Reddit|Hacker News|Lemmy(?: comment)?|Stack Overflow|Super User|Ask Ubuntu|X)(?: \| (\d{4}-\d{2}-\d{2}))?\] /.exec(text);
+  if (!m) return '>' + text;
+  return ' platform="' + m[1] + '"' + (m[2] ? ' date="' + m[2] + '"' : '') + '>' + text.split('\n').map(function (l) { return l.indexOf(m[0]) === 0 ? l.slice(m[0].length) : l; }).join('\n');
+}
+const RESULT_FROM = 'title=${a.metadata.title}>${a.content}</result>';
+const RESULT_TO = `title=\${a.metadata.title}\${(${RESULT_TAG})(a.content)}</result>`;
+
+const POSTS_RULE_V1 = '    - Some sources start with a bracket such as [Reddit], [Hacker News | 2025-03-14] or [Stack Overflow]. These are posts by individuals: opinions, anecdotes and advice, not established facts.';
+const POSTS_RULE = '    - Some sources carry platform="Reddit", "Hacker News", "X" or the like, often with a date. These are posts by individuals: opinions, anecdotes and advice, not established facts. Cite a post like any other source, by its result index in brackets, never by its platform or date.';
 
 // A target may list alternative from/to pairs (with and without the scholarly patch).
 const TARGETS = [
@@ -79,11 +95,13 @@ const TARGETS = [
   RANK_ON_ORIGINAL_TEXT, // shared with patch-scholarly-sources; a no-op when that ran first
   {
     name: 'writer treats posts as opinions',
-    from: '\n\n    ### Citation Requirements',
-    to: '\n\n    ### Community sources\n    - Some sources start with a bracket such as [Reddit], [Hacker News | 2025-03-14] or [Stack Overflow]. These are posts by individuals: opinions, anecdotes and advice, not established facts.\n    - Report what most posters agree on and where they disagree, attribute claims ("several Hacker News commenters report ..."), and give dates when opinions may be outdated.\n    - Never present a single post as fact, and say so when the discussion sources are few or one-sided.\n\n    ### Citation Requirements',
-    marker: 'Never present a single post as fact',
+    ladder: ['V1', 'fresh'],
+    alts: [{ from: POSTS_RULE_V1, to: POSTS_RULE }, { from: '\n\n    ### Citation Requirements', to: `\n\n    ### Community sources\n${POSTS_RULE}` + '\n    - Report what most posters agree on and where they disagree, attribute claims ("several Hacker News commenters report ..."), and give dates when opinions may be outdated.\n    - Never present a single post as fact, and say so when the discussion sources are few or one-sided.\n\n    ### Citation Requirements' }],
+    marker: 'never by its platform or date',
   },
+  { name: 'writer sees the platform as an attribute (chat)', file: FILES.chatRoute, from: RESULT_FROM, to: RESULT_TO },
+  { name: 'writer sees the platform as an attribute (search)', file: FILES.searchRoute, from: RESULT_FROM, to: RESULT_TO },
 ].map(t => ({ file: FILES.research, ...t }));
 
-module.exports = { TARGETS, SOCIAL, REDDIT_URL, X_URL };
+module.exports = { TARGETS, SOCIAL, REDDIT_URL, X_URL, RESULT_TAG };
 if (require.main === module) run('patch-social-sources', TARGETS);

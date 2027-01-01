@@ -84,24 +84,26 @@ test('patch-colors: the first version is replaced where it stands, and no GitHub
 });
 
 test('patch-colors: version 2 is upgraded in place, and a filled button (Send) is excluded from the icon hover color', () => {
-  const { TARGETS, COLORS, COLORS_V2, COLORS_V3 } = require('../../patches/patch-colors.js');
+  const { TARGETS, COLORS, COLORS_V2, COLORS_V3, COLORS_V4 } = require('../../patches/patch-colors.js');
   const end = '.xl\\:text-8xl{font-size:6rem;line-height:1}}';
-  for (const old of [COLORS_V2, COLORS_V3]) {
+  for (const old of [COLORS_V2, COLORS_V3, COLORS_V4]) {
     const r = planPatch({ [FILES.appCss]: `x{}${end}\n/*other*/\n\n${old}\n/*after*/` }, TARGETS);
     assert.deepEqual(r.errors, []);
     assert.equal(r.next[FILES.appCss], `x{}${end}\n/*other*/\n\n${COLORS}\n/*after*/`);
     assert.deepEqual(planPatch(r.next, TARGETS).applied, []);
   }
-  assert.ok(COLORS.startsWith('/*fane:colors-4*/') && !COLORS.includes('colors-3') && !COLORS.includes('colors-2'));
+  assert.ok(COLORS.startsWith('/*fane:colors-5*/') && !COLORS.includes('colors-4') && !COLORS.includes('colors-3') && !COLORS.includes('colors-2'));
   // the browser's white canvas never shows: <html> is paper on light and charcoal on dark
   assert.ok(COLORS.includes('html{background-color:#f7f2ea}\nhtml.dark{background-color:#110f0b}\n'));
   // the white fade behind a chat's follow-up bar (light theme) is drawn in the page color, with the same nine stops
-  const fade = COLORS.slice(COLORS.indexOf('html:not(.dark) .pointer-events-none.absolute.-bottom-6'));
+  const fade = COLORS.slice(COLORS.indexOf('html:not(.dark) .pointer-events-none.absolute.-bottom-6')).split('\n')[0];
   assert.equal(fade.split('rgb(247 242 234/').length - 1, 7);
   assert.match(fade, /^[^}]*linear-gradient\(to top,#f7f2ea 0%,#f7f2ea 35%,[^}]*rgb\(247 242 234\/0\) 100%\)!important\}$/);
   assert.doesNotMatch(fade, /255/);
   // the same rules, plus the exclusion of the filled sky/terracotta button, in light and dark
   const filled = String.raw`:not(.bg-\[\#24A0ED\]):not(.bg-sky-500)`;
+  // the dark fade is the charcoal page, not Vane's blue-black
+  assert.ok(COLORS.endsWith('rgb(17 15 11/0) 100%)!important}') && COLORS.includes('html.dark .pointer-events-none.absolute.-bottom-6.left-0.right-0{background-image:linear-gradient(to top,#110f0b 0%,#110f0b 35%,'));
   assert.ok(COLORS.includes(`html button[data-fane-icon]${filled}:hover,html a[data-fane-icon]${filled}:hover{color:#9e4420}`));
   assert.ok(COLORS.includes(`html.dark button[data-fane-icon]${filled}:hover,html.dark a[data-fane-icon]${filled}:hover{color:#e0805a}`));
   assert.ok(!COLORS.includes('html button[data-fane-icon]:hover'));
@@ -237,29 +239,42 @@ test('patch-sources-required: with no search result and no widget, the first que
 });
 
 test('patch-answer-language: the writer prompt asks for the language of the question, first among its formatting rules', () => {
-  const { TARGETS } = require('../../patches/patch-answer-language.js');
-  const prompt = 'const w=(a,b)=>`\n\n    ### Formatting Instructions\n    - **Structure**: Use headings.\n    ${a}`;';
+  const all = require('../../patches/patch-answer-language.js').TARGETS;
+  const TARGETS = all.slice(0, 1);
+  const prompt = 'const w=(a,b,c,FANE_Q)=>`\n\n    ### Formatting Instructions\n    - **Structure**: Use headings.\n    ${a}`;';
   const r = planPatch({ [FILES.research]: prompt }, TARGETS);
   assert.deepEqual(r.errors, []);
-  const text = new Function(`${r.next[FILES.research]}; return w('ctx')`)();
+  const w = new Function(`${r.next[FILES.research]}; return w`)();
+  // only a summary question gets the summary rule: with it in every prompt, small models answered English questions in Greek
+  for (const q of ['What is new?', 'Τι νέα;', 'Γράψε μια περίληψη', undefined]) {
+    assert.match(w('ctx', '', 'speed', q), /A question in Greek gets an answer in Greek\.\n {4}- \*\*Structure\*\*: Use headings\.\n {4}ctx/, String(q));
+  }
+  for (const q of ['περιληψη https://a.example/x', 'ΠΕΡΊΛΗΨΗ: x']) assert.match(w('ctx', '', 'speed', q), /Summary requests/, q);
+  const text = w('ctx', '', 'speed', 'Περίληψη: Τίτλος\nhttps://a.example/x');
   assert.match(text, /### Formatting Instructions\n {4}- \*\*Language\*\*: Write the whole answer[^\n]*Greek\.\n {4}- \*\*Summary requests\*\*: [^\n]*«Περίληψη»[^\n]*\n[\s\S]*«## Σύνοψη»[\s\S]*«## Βασικά σημεία»[\s\S]*«Πηγή: site name, date» in a paragraph, never as a heading[\s\S]*never translate it[\s\S]*\n {4}- \*\*Structure\*\*/);
   assert.match(text, /Σύνοψη»: one paragraph[^\n]*citation of the page[\s\S]*do not repeat the citation in the bullets/); // cite once for a one-source summary
   assert.ok(/^[\x20-\x7e\n]*$/.test(r.next[FILES.research]), 'the bundle stays ASCII');
   assert.deepEqual(planPatch(r.next, TARGETS).applied, []);
   // a container patched with the language rule alone gets the summary rule in place
-  const v1 = 'const w=(a,b)=>`\n\n    ### Formatting Instructions\n    - **Language**: Write the whole answer, headings included, in the language of the user\'s question, even when the sources are in another language. A question in Greek gets an answer in Greek.\n    - **Structure**: Use headings.\n    ${a}`;';
+  const v1 = 'const w=(a,b,c,FANE_Q)=>`\n\n    ### Formatting Instructions\n    - **Language**: Write the whole answer, headings included, in the language of the user\'s question, even when the sources are in another language. A question in Greek gets an answer in Greek.\n    - **Structure**: Use headings.\n    ${a}`;';
   const up = planPatch({ [FILES.research]: v1 }, TARGETS);
   assert.deepEqual(up.errors, []);
   assert.equal(up.next[FILES.research], r.next[FILES.research]);
   // and so does one patched with the version that cited every bullet and let «Πηγή» be a heading
-  const wrap = (rules) => `const w=(a,b)=>\`\n\n    ${rules}\n    - **Structure**: Use headings.\n    \${a}\`;`;
-  // (V2), and one patched before «Πηγή» was kept clear of horizontal rules (V3)
-  for (const alt of [2, 3]) {
+  const wrap = (rules) => `const w=(a,b,c,FANE_Q)=>\`\n\n    ${rules}\n    - **Structure**: Use headings.\n    \${a}\`;`;
+  // (V2), one patched before «Πηγή» was kept clear of horizontal rules (V3), and one with the rule in every prompt (V4)
+  for (const alt of [2, 3, 4]) {
     const up2 = planPatch({ [FILES.research]: wrap(TARGETS[0].alts[alt].from.replace(/\n {4}- \*\*Structure\*\*:$/, '')) }, TARGETS);
     assert.deepEqual(up2.errors, [], `alt ${alt}`);
     assert.equal(up2.next[FILES.research], r.next[FILES.research], `alt ${alt}`);
   }
   assert.match(text, /Do not write horizontal rules \(---\)/);
+  // the prompt function takes the question, and both routes pass it
+  const files = { [FILES.research]: 'let d=(a,b,c)=>`\nYou are Vane, an AI model skilled in web search`;', [FILES.chatRoute]: 's=(0,g.K)(r,b.config.systemInstructions,b.config.mode)', [FILES.searchRoute]: 'p=(0,h.K)(o,b.config.systemInstructions,b.config.mode)' };
+  const wired = planPatch(files, all.slice(1));
+  assert.deepEqual([wired.errors, wired.applied.length, planPatch(wired.next, all.slice(1)).applied], [[], 3, []]);
+  assert.match(wired.next[FILES.research], /\(a,b,c,FANE_Q\)=>/);
+  for (const f of [FILES.chatRoute, FILES.searchRoute]) assert.match(wired.next[f], /b\.config\.mode,b\.followUp\)$/);
 });
 
 test('patch-suggestions-language: the Related questions follow the language of the conversation, once', () => {

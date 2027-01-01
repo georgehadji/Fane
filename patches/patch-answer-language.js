@@ -3,7 +3,9 @@
 // (the Discover link, patch-discover-summary-greek) came back in English when the page was English. One rule at the top
 // of its formatting instructions. A second rule is for questions that start with «Περίληψη»: Vane's writer would
 // otherwise answer with a long blog post, so the summary gets a short "Σύνοψη" first, then the key points, then the
-// source, in Greek, and a Greek article is kept in its own wording, not translated. A server chunk: the change needs
+// source, in Greek, and a Greek article is kept in its own wording, not translated. That rule is in the prompt only when
+// the question is a summary question: sent with every question, small models followed it everywhere and answered English
+// questions in Greek, as a «Σύνοψη» (8 of 11 replays with the rule, 0 of 10 without). Server files: the change needs
 // Vane restarted. The Greek is written as \u escapes (ascii), so the bundle stays ASCII.
 const { run } = require('./lib/apply-targets');
 const { FILES, ascii } = require('./lib/vane');
@@ -39,13 +41,31 @@ const SUMMARY = [
 const TO_V1 = `### Formatting Instructions\n    ${LANGUAGE}\n    - **Structure**:`; // before the summary rule
 const TO_V2 = `### Formatting Instructions\n    ${LANGUAGE}\n    ${ascii(SUMMARY_V2)}\n    - **Structure**:`;
 const TO_V3 = `### Formatting Instructions\n    ${LANGUAGE}\n    ${ascii(SUMMARY_V3)}\n    - **Structure**:`;
-const TO = `### Formatting Instructions\n    ${LANGUAGE}\n    ${ascii(SUMMARY)}\n    - **Structure**:`;
+const TO_V4 = `### Formatting Instructions\n    ${LANGUAGE}\n    ${ascii(SUMMARY)}\n    - **Structure**:`; // the rule in every prompt
+// Inside the prompt's template literal; FANE_Q is the question, the prompt function's new fourth parameter.
+const IS_SUMMARY = ascii('/^\\s*περ[ιί]ληψη/i.test(FANE_Q)');
+const TO = `### Formatting Instructions\n    ${LANGUAGE}\n    \${${IS_SUMMARY}?\`${ascii(SUMMARY)}\n    \`:""}- **Structure**:`;
 
 const TARGETS = [{
   name: 'writer answers in the language of the question',
   file: FILES.research,
-  alts: [{ from: FROM, to: TO }, { from: TO_V1, to: TO }, { from: TO_V2, to: TO }, { from: TO_V3, to: TO }],
-  ladder: ['fresh', 'V1', 'V2', 'V3'],
+  alts: [{ from: FROM, to: TO }, { from: TO_V1, to: TO }, { from: TO_V2, to: TO }, { from: TO_V3, to: TO }, { from: TO_V4, to: TO }],
+  ladder: ['fresh', 'V1', 'V2', 'V3', 'V4'],
+}, {
+  name: 'the writer prompt knows the question',
+  file: FILES.research,
+  from: 'let d=(a,b,c)=>`\nYou are Vane, an AI model skilled in web search',
+  to: 'let d=(a,b,c,FANE_Q)=>`\nYou are Vane, an AI model skilled in web search',
+}, {
+  name: 'the question is passed to the writer prompt (/api/chat)',
+  file: FILES.chatRoute,
+  from: 's=(0,g.K)(r,b.config.systemInstructions,b.config.mode)',
+  to: 's=(0,g.K)(r,b.config.systemInstructions,b.config.mode,b.followUp)',
+}, {
+  name: 'the question is passed to the writer prompt (/api/search)',
+  file: FILES.searchRoute,
+  from: 'p=(0,h.K)(o,b.config.systemInstructions,b.config.mode)',
+  to: 'p=(0,h.K)(o,b.config.systemInstructions,b.config.mode,b.followUp)',
 }];
 
 module.exports = { TARGETS, SUMMARY };

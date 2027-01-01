@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { SOCIAL, REDDIT_URL, X_URL, TARGETS } = require('../../patches/patch-social-sources.js');
+const { SOCIAL, REDDIT_URL, X_URL, RESULT_TAG, TARGETS } = require('../../patches/patch-social-sources.js');
 const { planPatch } = require('../../patches/lib/apply-targets.js');
 const { FILES } = require('../../patches/lib/vane.js');
 const social = eval(SOCIAL);
@@ -50,6 +50,31 @@ test('a container patched before X results were labelled is upgraded, with or wi
     assert.deepEqual([out.errors, out.applied.length], [[], 1]);
     assert.equal(out.next.f, fresh);
   }
+});
+
+test('the writer gets the platform as an attribute, not as a bracket it could copy as a citation', () => {
+  assert.equal(RESULT_TAG('[X | 2026-10-01] hi [1]'), ' platform="X" date="2026-10-01">hi [1]');
+  assert.equal(RESULT_TAG('[Reddit] a\n\n[Reddit] b\n[Reddit bot] c'), ' platform="Reddit">a\n\nb\n[Reddit bot] c'); // joined chunks
+  for (const t of ['plain', '[Xbox] text', '[A, B | 2025 | ACL] abstract', '[X | odd"] text']) assert.equal(RESULT_TAG(t), `>${t}`);
+  // every label SOCIAL writes is recognised
+  for (const engine of ['hackernews', 'lemmy posts', 'lemmy comments', 'stackoverflow', 'superuser', 'askubuntu'])
+    assert.match(RESULT_TAG(social({ url: 'https://e.com/', engine, publishedDate: '2026-10-01', content: 'c' }).content), /^ platform="[^"]+" date="2026-10-01">c$/);
+
+  const line = 'f=F=>F.map((a,b)=>`<result index=${b+1} title=${a.metadata.title}>${a.content}</result>`).join("\\n");';
+  const routes = TARGETS.filter(t => [FILES.chatRoute, FILES.searchRoute].includes(t.file));
+  const r = planPatch({ [FILES.chatRoute]: `var ${line}`, [FILES.searchRoute]: `var ${line}` }, routes);
+  assert.deepEqual([r.errors, r.applied.length, planPatch(r.next, routes).applied], [[], 2, []]);
+  for (const file of [FILES.chatRoute, FILES.searchRoute])
+    assert.equal(eval(`${r.next[file]}f`)([{ content: '[X] hi', metadata: { title: 'T' } }, { content: 'page', metadata: { title: 'U' } }]),
+      '<result index=1 title=T platform="X">hi</result>\n<result index=2 title=U>page</result>');
+});
+
+test('the writer rule about posts is upgraded to the same text a fresh Vane gets', () => {
+  const t = TARGETS.find(t => t.name === 'writer treats posts as opinions');
+  const fresh = planPatch({ [FILES.research]: 'var p=`x\n\n    ### Citation Requirements`' }, [t]).next[FILES.research];
+  const up = planPatch({ [FILES.research]: fresh.replace(t.alts[0].to, () => t.alts[0].from) }, [t]);
+  assert.deepEqual([up.errors, up.next[FILES.research]], [[], fresh]);
+  assert.equal(fresh.split('### Community sources').length, 2);
 });
 
 test('existing fane_text (from the scholarly patch) is kept', () => {

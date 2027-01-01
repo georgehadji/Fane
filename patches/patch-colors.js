@@ -141,24 +141,26 @@ const COLORS_V3 = HOVER.reduce((css, rule) => {
 // leaves. Both themes, so the gap is paper on light and charcoal on dark.
 // The follow-up bar of a chat also sits on a fade that Vane draws in white (light theme only, `dark:hidden`), which left a
 // white band under the bar on the paper page: the same fade, in the page color.
-const PAPER = '247 242 234';
-const FADE = [[1, 0], [1, 35], [.95, 45], [.85, 55], [.7, 65], [.5, 75], [.3, 85], [.1, 92], [0, 100]]
-  .map(([a, at]) => `${a === 1 ? '#f7f2ea' : `rgb(${PAPER}/${a})`} ${at}%`).join(',');
-const CANVAS = `html{background-color:#f7f2ea}\nhtml.dark{background-color:#110f0b}\nhtml:not(.dark) .pointer-events-none.absolute.-bottom-6.left-0.right-0{background-image:linear-gradient(to top,${FADE})!important}`; // Vane sets it in an inline style
-const COLORS = `${COLORS_V3.replace('/*fane:colors-3*/', '/*fane:colors-4*/')}\n${CANVAS}`;
+const fade = (hex, rgb) => [[1, 0], [1, 35], [.95, 45], [.85, 55], [.7, 65], [.5, 75], [.3, 85], [.1, 92], [0, 100]]
+  .map(([a, at]) => `${a === 1 ? hex : `rgb(${rgb}/${a})`} ${at}%`).join(',');
+const CANVAS = `html{background-color:#f7f2ea}\nhtml.dark{background-color:#110f0b}\nhtml:not(.dark) .pointer-events-none.absolute.-bottom-6.left-0.right-0{background-image:linear-gradient(to top,${fade('#f7f2ea', '247 242 234')})!important}`; // Vane sets it in an inline style
+const COLORS_V4 = `${COLORS_V3.replace('/*fane:colors-3*/', '/*fane:colors-4*/')}\n${CANVAS}`;
+
+// Version 5: the dark theme's fade too. Vane draws it in its old blue-black (#0d1117), a blue box behind the bar on charcoal.
+const COLORS = `${COLORS_V4.replace('/*fane:colors-4*/', '/*fane:colors-5*/')}\nhtml.dark .pointer-events-none.absolute.-bottom-6.left-0.right-0{background-image:linear-gradient(to top,${fade('#110f0b', '17 15 11')})!important}`;
 
 const TARGETS = [
   {
     name: 'warm palette, one accent, accessible colors',
     file: FILES.appCss,
     // an earlier version's block is replaced where it stands (other blocks may sit between it and the end)
-    alts: [{ from: COLORS_V3, to: COLORS }, { from: COLORS_V2, to: COLORS }, { from: COLORS_V1, to: COLORS }, { from: END, to: `${END}
+    alts: [{ from: COLORS_V4, to: COLORS }, { from: COLORS_V3, to: COLORS }, { from: COLORS_V2, to: COLORS }, { from: COLORS_V1, to: COLORS }, { from: END, to: `${END}
 ${COLORS}
 ` }],
-    ladder: ['V3', 'V2', 'V1', 'fresh'],
-    marker: '/*fane:colors-4*/',
+    ladder: ['V4', 'V3', 'V2', 'V1', 'fresh'],
+    marker: '/*fane:colors-5*/',
   },
 ];
 
-module.exports = { TARGETS, COLORS, COLORS_V1, COLORS_V2, COLORS_V3 };
+module.exports = { TARGETS, COLORS, COLORS_V1, COLORS_V2, COLORS_V3, COLORS_V4 };
 if (require.main === module) run('patch-colors', TARGETS);
