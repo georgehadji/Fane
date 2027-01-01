@@ -246,8 +246,12 @@ test('patch-answer-language: the writer prompt asks for the language of the ques
   assert.deepEqual(r.errors, []);
   const w = new Function(`${r.next[FILES.research]}; return w`)();
   // only a summary question gets the summary rule: with it in every prompt, small models answered English questions in Greek
-  for (const q of ['What is new?', 'Τι νέα;', 'Γράψε μια περίληψη', undefined]) {
-    assert.match(w('ctx', '', 'speed', q), /A question in Greek gets an answer in Greek\.\n {4}- \*\*Structure\*\*: Use headings\.\n {4}ctx/, String(q));
+  for (const q of ['What is new?', 'What does λόγος mean?', undefined]) {
+    assert.match(w('ctx', '', 'speed', q), /in another language\.\n {4}- \*\*Structure\*\*: Use headings\.\n {4}ctx/, String(q));
+    assert.doesNotMatch(w('ctx', '', 'speed', q), /Greek/, `no Greek cue for ${q}`);
+  }
+  for (const q of ['Τι νέα;', '  «Ποια» παράπονα για το Framework laptop battery;', 'Άρθρο για το iPhone', 'Γράψε μια περίληψη']) {
+    assert.match(w('ctx', '', 'speed', q), /in another language\. The question is in Greek: write the whole answer in Greek\.\n {4}- \*\*Structure/, q);
   }
   for (const q of ['περιληψη https://a.example/x', 'ΠΕΡΊΛΗΨΗ: x']) assert.match(w('ctx', '', 'speed', q), /Summary requests/, q);
   const text = w('ctx', '', 'speed', 'Περίληψη: Τίτλος\nhttps://a.example/x');
@@ -261,10 +265,11 @@ test('patch-answer-language: the writer prompt asks for the language of the ques
   assert.deepEqual(up.errors, []);
   assert.equal(up.next[FILES.research], r.next[FILES.research]);
   // and so does one patched with the version that cited every bullet and let «Πηγή» be a heading
-  const wrap = (rules) => `const w=(a,b,c,FANE_Q)=>\`\n\n    ${rules}\n    - **Structure**: Use headings.\n    \${a}\`;`;
-  // (V2), one patched before «Πηγή» was kept clear of horizontal rules (V3), and one with the rule in every prompt (V4)
-  for (const alt of [2, 3, 4]) {
-    const up2 = planPatch({ [FILES.research]: wrap(TARGETS[0].alts[alt].from.replace(/\n {4}- \*\*Structure\*\*:$/, '')) }, TARGETS);
+  const wrap = (rules) => `const w=(a,b,c,FANE_Q)=>\`\n\n    ${rules} Use headings.\n    \${a}\`;`;
+  // (V2), one patched before «Πηγή» was kept clear of horizontal rules (V3), one with the rule in every prompt (V4) and one
+  // that named Greek in every prompt (V5)
+  for (const alt of [2, 3, 4, 5]) {
+    const up2 = planPatch({ [FILES.research]: wrap(TARGETS[0].alts[alt].from) }, TARGETS);
     assert.deepEqual(up2.errors, [], `alt ${alt}`);
     assert.equal(up2.next[FILES.research], r.next[FILES.research], `alt ${alt}`);
   }
