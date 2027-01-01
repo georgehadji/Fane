@@ -516,7 +516,7 @@ test('the web answer: files in fences longer than their backticks, escaped paths
   assert.equal(CODE_ANSWER_MARKER, inPatches);
   const { TARGETS } = require('../../patches/patch-code-chat.js');
   const brackets = TARGETS.find(t => t.name === 'code answers keep their brackets');
-  assert.ok(brackets.to.startsWith(`s=s.includes(${JSON.stringify(CODE_ANSWER_MARKER)})?s:l.length>0?`));
+  for (const { to } of brackets.alts) assert.ok(to.startsWith(`s=s.includes(${JSON.stringify(CODE_ANSWER_MARKER)})?s:(s=`));
 });
 
 test('hook: not a coding request -> false; no trial -> a message; a run -> files in the answer, research closed', async () => {

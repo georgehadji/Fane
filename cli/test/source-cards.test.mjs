@@ -59,6 +59,28 @@ test('chat code: one chip per bracket group and per run of spaced chips, in eith
   assert.equal(rw('a[0] [2]<!--fane:code-answer-->', l, /x/g), 'a[0] [2]<!--fane:code-answer-->'); // code answers untouched
 });
 
+test('chat code: brackets in the code of any answer stay, and a container with the earlier patch is upgraded', () => {
+  const code = CODE_TARGETS.filter(t => t.file === FILES.chatClient);
+  const old = { [FILES.chatClient]: planPatch({ [FILES.chatClient]: REWRITE }, TARGETS.filter(t => t.file === FILES.chatClient)).next[FILES.chatClient].replace(code[0].alts[0].from, () => code[0].alts[1].from) };
+  const up = planPatch(old, code);
+  assert.deepEqual([up.errors, planPatch(up.next, code).applied], [[], []]);
+  const rw = eval(`${up.next[FILES.chatClient]}rw`);
+  const l = [1, 2].map(n => src(`https://s${n}.com/`));
+  const one = '<citation href="https://s1.com/">1</citation>';
+  const same = (code) => {
+    assert.equal(rw(`A [1]\n${code}\nB [1]`, l, /\[(\d+)\]/g), `A ${one}\n${code}\nB ${one}`);
+    assert.equal(rw(`A[1]\n${code}\nB[1]`, [], /\[(\d+)\]/g), `A\n${code}\nB`); // no sources: Vane deletes "[1]"
+  };
+  same('```python\nx = items[1]\n\nfor i in items[1:]: pass\n```');
+  same('```\n```\n~~~\na[1]\n```\na[1]\n~~~');
+  same('````md\n```\na[1]\n```\na[1]\n````');
+  same('- item\n\n     ```js\n     a[1]\n\n     b[1]\n     ```');
+  same('```js\r\na[1]\r\n```\r');
+  same('use `items[1]` or ``a`[1]``');
+  assert.equal(rw('A [1]\n```py\na[1]\n\nb[1]', l, /x/g), 'A ' + one + '\n```py\na[1]\n\nb[1]'); // still streaming
+  assert.equal(rw('a ` b [1]\n\nc ` d [1]', l, /x/g), `a \` b ${one}\n\nc \` d ${one}`); // stray backticks are not code
+});
+
 test('message code: the patched chip and its props parse, and the injected code is ASCII', () => {
   const bundle = 'var r={},c={},ee=({href:e,children:t})=>(0,r.jsx)("a",{href:e,target:"_blank",className:"bg-light-secondary dark:bg-dark-secondary px-1 rounded ml-1 no-underline text-xs text-black/70 dark:text-white/70 relative",children:t});var o=p=>({overrides:{citation:{component:ee}}});';
   const r = planPatch({ [FILES.messageClient]: bundle }, TARGETS.filter(t => t.file === FILES.messageClient));
