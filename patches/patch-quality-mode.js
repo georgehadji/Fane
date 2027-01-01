@@ -22,8 +22,14 @@
 //  7. Nothing stops a loop whose searches keep returning pages it already has.
 //     -> STALE_ROUNDS rounds in a row with no new page (URL) end the research:
 //        2 in Balanced and in Quality, none in Speed (cli/core/effort.mjs).
+//  8. Reading pages takes up to 12 model calls a round; freellmapi's free models allow about 24 a minute in all.
+//     -> on a freellmapi key a page is its own text (FREE_PAGE_CHARS), with no model call.
+//     The pool can still run dry, so Quality waits for it (patch-free-limits) and the research panel says so.
 const { run } = require('./lib/apply-targets');
 const { FILES, RESEARCH_ROUNDS, STALE_ROUNDS, RESEARCHER_CHARS } = require('./lib/vane');
+
+// Page text per source for the writer on free models; the answer check reads as much of a source (SOURCE_MAX).
+const FREE_PAGE_CHARS = 8000;
 
 // Runs at the end of each research round, where `r` is the round's tool results and `b` the research input.
 // STOP_V1 (Quality only, two stale rounds) stays as it was written: containers patched with it are upgraded in place.
@@ -34,6 +40,9 @@ const stopFor = (rounds, marker) => String.raw`;{let L=${JSON.stringify(rounds)}
 const STOP_V2 = stopFor({ balanced: 1, quality: 2 }, '/*fane:stop-2*/');
 const STOP = stopFor(STALE_ROUNDS, '/*fane:stop-3*/');
 const LOOP_END = '}let l=c.filter(a=>"search_results"===a.type).flatMap(a=>a.results),m=new Map,n=l.map(';
+
+// Called by patch-free-limits with the seconds of a wait; `a` is the session and `j` the research block's id.
+const TELL = String.raw`/*fane:tell*/if("quality"===b.config.mode)b.config.llm.faneTell=S=>{let T="The free models have reached their rate limit. Waiting about "+Math.ceil(S)+" seconds.",B=a.getBlock(j);console.log("fane: "+T);B&&"research"===B.type&&(B.data.subSteps.push({id:crypto.randomUUID(),type:"reasoning",reasoning:T}),a.updateBlock(j,[{op:"replace",path:"/data/subSteps",value:B.data.subSteps}]))};`;
 
 const COMPACT_FROM = 'r.forEach((a,b)=>{k.push({role:"tool",id:q[b].id,name:q[b].name,content:JSON.stringify(a)})})';
 // Quality only, 1500 characters each.
@@ -77,6 +86,11 @@ const TARGETS = [
     to: `"balanced"===b.config.mode?${RESEARCH_ROUNDS.balanced}:${RESEARCH_ROUNDS.quality}`,
   },
   {
+    name: 'free models read pages without model calls',
+    from: '.slice(0,4);await Promise.all(e.map(async(b,x)=>{try{',
+    to: `.slice(0,4);if(String(a.llm.config?.apiKey).startsWith("freellmapi-")){p[P]={...b,content:String(e[0]||"").slice(0,${FREE_PAGE_CHARS})||b.content};return}await Promise.all(e.map(async(b,x)=>{try{`,
+  },
+  {
     name: 'compact researcher context',
     alts: [{ from: COMPACT_V1, to: COMPACT }, { from: COMPACT_FROM, to: COMPACT }],
     ladder: ['V1', 'fresh'],
@@ -94,6 +108,12 @@ const TARGETS = [
     marker: 'let faneSeen=new Set',
   },
   {
+    name: 'Quality says when it waits for the free models',
+    from: 'let faneSeen=new Set,faneStale=0;',
+    to: `let faneSeen=new Set,faneStale=0;${TELL}`,
+    marker: '/*fane:tell*/',
+  },
+  {
     name: 'stop after rounds without a new page',
     // The upgrade first: LOOP_END also follows STOP_V1, so the plain insertion would add a second stop.
     alts: [{ from: STOP_V2 + LOOP_END, to: STOP + LOOP_END }, { from: STOP_V1 + LOOP_END, to: STOP + LOOP_END }, { from: LOOP_END, to: STOP + LOOP_END }],
@@ -102,5 +122,5 @@ const TARGETS = [
   },
 ].map(t => ({ file: FILES.research, ...t }));
 
-module.exports = { TARGETS, STOP, STOP_V1, STOP_V2, COMPACT, COMPACT_V1 };
+module.exports = { TARGETS, STOP, STOP_V1, STOP_V2, TELL, COMPACT, COMPACT_V1 };
 if (require.main === module) run('patch-quality-mode', TARGETS);
